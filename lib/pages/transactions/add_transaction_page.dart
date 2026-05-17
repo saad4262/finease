@@ -9,6 +9,7 @@ import '../../services/budget_check_service.dart';
 import '../../services/firestore_service.dart';
 import '../../models/transaction.dart';
 import '../../services/notification_service.dart';
+import '../../services/transaction_engine.dart';
 import '../../utils/app_feedback.dart';
 import '../../widgets/budget_exceeded_dialog.dart';
 
@@ -387,11 +388,24 @@ class _AddTransactionPageState extends State<AddTransactionPage>
           await AppFeedback.warning();
           if (!mounted) return;
 
+          // ── Step 3: hard block — budget + savings both insufficient ────────
+          // canCoverFromSavings maps directly to the engine's
+          // awaitingSavingsApproval verdict. When false → blocked verdict.
+          if (!checkResult.canCoverFromSavings) {
+            _showBlockedError(checkResult);
+            return;
+          }
+
+          // ── Step 2: savings can cover — ask the user ───────────────────────
           final confirmed = await BudgetExceededDialog.show(
             context,
             checkResult,
           );
-          if (confirmed != true) return;
+          if (confirmed != true) {
+            // User explicitly chose NOT to use savings.
+            _showCanceled();
+            return;
+          }
 
           if (!mounted) return;
           setState(() => _saving = true);
@@ -510,6 +524,51 @@ class _AddTransactionPageState extends State<AddTransactionPage>
         category: category,
       );
     }
+  }
+
+  // ── Step 3 helper: hard-blocked transaction ─────────────────────────────────
+  void _showBlockedError(BudgetCheckResult result) {
+    if (!mounted) return;
+    final shortfall = result.overage - result.savingsBalance;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            const Icon(Icons.block_rounded, color: Colors.white, size: 18),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                TransactionEngine.blockedMessage(shortfall),
+                style: const TextStyle(fontSize: 13),
+              ),
+            ),
+          ],
+        ),
+        backgroundColor: AppTheme.error,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        duration: const Duration(seconds: 6),
+      ),
+    );
+  }
+
+  // ── Step 2 helper: user canceled the savings dialog ──────────────────────────
+  void _showCanceled() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Row(
+          children: [
+            Icon(Icons.cancel_outlined, color: Colors.white, size: 18),
+            SizedBox(width: 10),
+            Text(TransactionEngine.canceledMessage),
+          ],
+        ),
+        backgroundColor: AppTheme.textSecondary,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    );
   }
 
   void _showSuccess() {

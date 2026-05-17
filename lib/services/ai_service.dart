@@ -17,18 +17,21 @@ class AIConfigurationException implements Exception {
 }
 
 class AIService {
-  AIService({String? apiKey, String? modelName})
+  AIService({String? apiKey})
+    // API key priority: explicit arg → GEMINI_API_KEY in .env → AppConstants.
+    // AppConstants.geminiApiKey is the hardcoded fallback so the app always
+    // works — even on hot-reload (when dotenv hasn't re-read the asset) or
+    // when assets/env is absent.
     : _apiKey = apiKey?.trim().isNotEmpty == true
           ? apiKey!.trim()
-          : dotenv.env['GEMINI_API_KEY']?.trim() ?? '',
-      _modelName = modelName?.trim().isNotEmpty == true
-          ? modelName!.trim()
-          : dotenv.env['GEMINI_MODEL']?.trim().isNotEmpty == true
-          ? dotenv.env['GEMINI_MODEL']!.trim()
-          : AppConstants.geminiModel {
-    if (_apiKey.isNotEmpty) {
-      _model = GenerativeModel(model: _modelName, apiKey: _apiKey);
-    }
+          : dotenv.env['GEMINI_API_KEY']?.trim().isNotEmpty == true
+              ? dotenv.env['GEMINI_API_KEY']!.trim()
+              : AppConstants.geminiApiKey,
+      // Model name is ALWAYS taken from AppConstants — never from .env.
+      // This prevents a stale GEMINI_MODEL entry (e.g. "gemini-1.5-flash-latest")
+      // from overriding the correct value and breaking the connection.
+      _modelName = AppConstants.geminiModel {
+    _model = GenerativeModel(model: _modelName, apiKey: _apiKey);
   }
 
   final String _apiKey;
@@ -37,31 +40,30 @@ class AIService {
 
   bool get isConfigured => _apiKey.isNotEmpty;
 
+  /// Sends a lightweight probe request to confirm the key and model are valid.
   Future<void> validateConfiguration() async {
-    _ensureConfigured();
     try {
       final response = await _model!.generateContent([
-        Content.text('Reply with exactly: OK'),
+        Content.text('Reply with exactly one word: OK'),
       ]);
       final text = response.text?.trim();
       if (text == null || text.isEmpty) {
         throw AIConfigurationException(
-          'The chatbot API key was accepted but returned an empty response.',
+          'Gemini returned an empty response. Check the model name and API quota.',
         );
       }
+    } on AIConfigurationException {
+      rethrow;
     } catch (error) {
-      if (error is AIConfigurationException) rethrow;
       throw AIConfigurationException(
-        'Invalid or inactive chatbot API key. Update GEMINI_API_KEY in .env and restart FinEase.',
+        'Gemini connection failed. Check your internet connection and API key. Details: $error',
       );
     }
   }
 
   void _ensureConfigured() {
-    if (!isConfigured || _model == null) {
-      throw AIConfigurationException(
-        'AI is not configured. Add a valid GEMINI_API_KEY in .env and restart FinEase.',
-      );
+    if (_model == null) {
+      throw AIConfigurationException('AI model is not initialised.');
     }
   }
 
@@ -203,11 +205,11 @@ $transactionLines
   }
 
   Future<String> generalFinancialAnswer(String question) {
-    final prompt =
-        '''
-You are FinEase AI Chatbot, a general financial Q&A assistant for Pakistan.
-Answer the user's question clearly with practical PKR examples where relevant.
-Do not pretend to know the user's personal balances unless supplied.
+    final prompt = '''
+You are FinEase AI Chatbot, a friendly financial Q&A assistant for users in Pakistan.
+Answer clearly and concisely in English using PKR examples where relevant.
+If the question is about the user's personal finances (balance, budget, savings), say:
+"I don't have your account data loaded yet. Please open a fresh chat and I'll pull your real numbers."
 Question: $question
 ''';
     return _generate(prompt);
@@ -218,22 +220,44 @@ Question: $question
     required List<FinancialTransaction> transactions,
     required List<BudgetPlan> budgets,
     required List<SavingGoal> goals,
+    Map<String, dynamic>? monthlySummary,
   }) {
-    final prompt =
-        '''
-You are FinEase AI Finance Coach.
-Give personalized budgeting, savings, spending analysis, and recommendations using only the user's real data below.
-If data is missing, say exactly what is needed.
-Question: $question
+    // Pull key figures from the monthly summary so the AI can quote them.
+    final income =
+        ((monthlySummary?['monthlyIncome']) as num? ?? 0).toDouble();
+    final expenses =
+        ((monthlySummary?['totalExpenses']) as num? ?? 0).toDouble();
+    final mainBalance =
+        ((monthlySummary?['mainBalance']) as num? ?? 0).toDouble();
+    final savingsBalance =
+        ((monthlySummary?['savingsBalance']) as num? ?? 0).toDouble();
+    final totalBudgeted =
+        ((monthlySummary?['totalBudgeted']) as num? ?? 0).toDouble();
 
-Budgets:
-${budgets.map((b) => '${b.category}: ${CurrencyUtils.format(b.allocatedAmount)}').join('\n')}
+    final prompt = '''
+You are FinEase AI Finance Coach, a friendly personal finance assistant for users in Pakistan.
+Answer in clear English using PKR amounts.
+Use ONLY the real data provided below. If something is missing, say what data is needed.
+Never invent numbers.
 
-Savings goals:
-${goals.map((g) => '${g.title}: ${CurrencyUtils.format(g.currentAmount)} of ${CurrencyUtils.format(g.targetAmount)}').join('\n')}
+── Monthly Snapshot ──────────────────────────────────────────────
+Monthly Income    : ${CurrencyUtils.format(income)}
+Total Expenses    : ${CurrencyUtils.format(expenses)}
+Total Budgeted    : ${CurrencyUtils.format(totalBudgeted)}
+Remaining Balance : ${CurrencyUtils.format(mainBalance)}
+Savings Balance   : ${CurrencyUtils.format(savingsBalance)}
 
-Transactions:
-${transactions.take(80).map((t) => '${t.type} | ${t.category} | ${CurrencyUtils.format(t.amount)} | ${t.title}').join('\n')}
+── Budget Plans ──────────────────────────────────────────────────
+${budgets.isEmpty ? 'No budget plans set.' : budgets.map((b) => '${b.category}: ${CurrencyUtils.format(b.allocatedAmount)}').join('\n')}
+
+── Savings Goals ─────────────────────────────────────────────────
+${goals.isEmpty ? 'No savings goals set.' : goals.map((g) => '${g.title}: ${CurrencyUtils.format(g.currentAmount)} of ${CurrencyUtils.format(g.targetAmount)} (due ${g.targetDate.toLocal().toString().split(' ').first})').join('\n')}
+
+── Recent Transactions (last 80) ─────────────────────────────────
+${transactions.isEmpty ? 'No transactions recorded.' : transactions.take(80).map((t) => '${t.type.toUpperCase()} | ${t.category} | ${CurrencyUtils.format(t.amount)} | ${t.title}').join('\n')}
+
+── User Question ─────────────────────────────────────────────────
+$question
 ''';
     return _generate(prompt);
   }

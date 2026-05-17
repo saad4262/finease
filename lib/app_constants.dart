@@ -8,7 +8,15 @@ class AppConstants {
   static const String adminEmail = 'admin@finease.app';
   static const String adminPassword = 'FineaseAdmin123!';
 
-  static const String geminiModel = 'gemini-1.5-flash-latest';
+  // Gemini API key — used as the hardcoded fallback when the .env file
+  // is not present or is not yet loaded (e.g. during a hot-reload).
+  // The .env value overrides this at runtime when the app cold-starts.
+  static const String geminiApiKey =
+      'AIzaSyD_TJU-EyL_RcNf8Mc6TZuxQr9IpXoDU1A';
+
+  // gemini-1.5-flash is the stable, fast model. Avoid the -latest suffix
+  // because it can resolve to an unreleased preview and cause 404s.
+static const String geminiModel = 'gemini-2.5-flash';
 
   static const List<String> budgetCategories = [
     'Electricity',

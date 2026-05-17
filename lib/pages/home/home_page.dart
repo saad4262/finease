@@ -409,6 +409,8 @@ class _Header extends StatelessWidget {
                         color: AppTheme.textPrimary,
                         letterSpacing: -0.3,
                       ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 ),
@@ -589,13 +591,18 @@ class _BalanceCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 6),
-              Text(
-                CurrencyUtils.format(balance),
-                style: GoogleFonts.inter(
-                  color: Colors.white,
-                  fontSize: 36,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -1.0,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  CurrencyUtils.format(balance),
+                  style: GoogleFonts.inter(
+                    color: Colors.white,
+                    fontSize: 36,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -1.0,
+                  ),
+                  maxLines: 1,
                 ),
               ),
               const SizedBox(height: 24),
@@ -1477,6 +1484,8 @@ class _TransactionTile extends StatelessWidget {
                     fontSize: 14,
                     color: AppTheme.textPrimary,
                   ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 2),
                 Text(
@@ -1486,31 +1495,40 @@ class _TransactionTile extends StatelessWidget {
                     color: AppTheme.textSecondary,
                     fontWeight: FontWeight.w500,
                   ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ],
             ),
           ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                '${isIncome ? '+' : '-'}${CurrencyUtils.format(txn.amount)}',
-                style: GoogleFonts.inter(
-                  color: amountColor,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 14,
-                  letterSpacing: -0.3,
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 130),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  '${isIncome ? '+' : '-'}${CurrencyUtils.format(txn.amount)}',
+                  style: GoogleFonts.inter(
+                    color: amountColor,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 14,
+                    letterSpacing: -0.3,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                _formatDate(txn.date),
-                style: GoogleFonts.inter(
-                  fontSize: 10,
-                  color: AppTheme.textHint,
+                const SizedBox(height: 2),
+                Text(
+                  _formatDate(txn.date),
+                  style: GoogleFonts.inter(
+                    fontSize: 10,
+                    color: AppTheme.textHint,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ),

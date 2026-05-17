@@ -3,6 +3,7 @@ import '../app_constants.dart';
 import '../models/budget_plan.dart';
 import '../models/saving_goal.dart';
 import '../models/transaction.dart';
+import 'transaction_engine.dart';
 
 class FinanceValidationException implements Exception {
   FinanceValidationException(this.message);
@@ -751,40 +752,72 @@ class FirestoreService {
       nextMonthlyIncome += delta;
       mainBalance += delta;
     } else {
+      // ── EXPENSE ─────────────────────────────────────────────────────────────
       final delta = transaction.amount * sign;
       final spentSoFar = (categorySpent[category] ?? 0).toDouble();
       final categoryBudget = budgets
-          .where((budget) => budget.category == category)
-          .fold<double>(0, (total, budget) => total + budget.allocatedAmount);
+          .where((b) => b.category == category)
+          .fold<double>(0, (acc, b) => acc + b.allocatedAmount);
       final remainingCategoryBudget = categoryBudget - spentSoFar;
 
       if (!isReversal) {
-        var fromMain = transaction.amount;
-        var fromSavings = 0.0;
-        if (categoryBudget > 0) {
-          fromMain = 0;
-          if (transaction.amount > remainingCategoryBudget) {
-            fromSavings =
-                transaction.amount -
-                remainingCategoryBudget.clamp(0, transaction.amount).toDouble();
-          }
-        }
-        final availableSavings = savingsBalance + extraSavingsBalance;
-        if (fromSavings > 0 && !allowSavingsWithdrawal) {
-          throw SavingsUsageRequiredException(fromSavings);
-        }
-        if (fromMain > mainBalance || fromSavings > availableSavings) {
-          throw FinanceValidationException(
-            'Insufficient balance. Add income, reduce the expense, or increase savings before proceeding.',
-          );
-        }
-        mainBalance -= fromMain;
-        if (fromSavings > 0) {
-          final savingsDebit = fromSavings.clamp(0, savingsBalance).toDouble();
-          savingsBalance -= savingsDebit;
-          extraSavingsBalance -= (fromSavings - savingsDebit);
+        // Whether this category has a pre-allocated budget plan.
+        // Budgeted categories: mainBalance was already reduced at plan-creation
+        //   time, so only the savings-overage portion affects balances here.
+        // Unbudgeted categories: the entire amount comes from mainBalance.
+        final isBudgeted = categoryBudget > 0;
+
+        // Effective remaining "free" pool for the engine to check against.
+        final effectiveRemainingBudget = isBudgeted
+            ? remainingCategoryBudget.clamp(0.0, double.infinity)
+            : mainBalance.clamp(0.0, double.infinity);
+
+        final combinedSavings = savingsBalance + extraSavingsBalance;
+
+        // ── Step 1 / 2 / 3: run the verification contract ─────────────────
+        final v = TransactionEngine.verify(
+          amount: transaction.amount,
+          remainingBudget: effectiveRemainingBudget,
+          savingsBalance: combinedSavings,
+        );
+
+        switch (v.verdict) {
+          // ── Step 1: within budget — simple deduction ─────────────────────
+          case TransactionVerdict.approved:
+            // Unbudgeted: deduct from the free cash pool (mainBalance).
+            // Budgeted: mainBalance was already reduced when the budget plan
+            //   was created, so no further deduction is needed here.
+            if (!isBudgeted) mainBalance -= transaction.amount;
+
+          // ── Step 2: budget exceeded, savings can cover ────────────────────
+          case TransactionVerdict.awaitingSavingsApproval:
+            if (!allowSavingsWithdrawal) {
+              throw SavingsUsageRequiredException(v.savingsRequired);
+            }
+            final adj = TransactionEngine.computeBalanceAdjustment(
+              amount: transaction.amount,
+              remainingBudget: effectiveRemainingBudget,
+              savingsBalance: combinedSavings,
+            );
+            // For unbudgeted expenses the budget-portion comes from mainBalance.
+            if (!isBudgeted) mainBalance -= adj.budgetConsumed;
+            // Distribute savings debit: primary savings first, then extra.
+            final fromPrimary =
+                adj.savingsConsumed.clamp(0.0, savingsBalance);
+            savingsBalance =
+                (savingsBalance - fromPrimary).clamp(0.0, double.infinity);
+            extraSavingsBalance =
+                (extraSavingsBalance - (adj.savingsConsumed - fromPrimary))
+                    .clamp(0.0, double.infinity);
+
+          // ── Step 3: both budget AND savings insufficient — hard block ─────
+          case TransactionVerdict.blocked:
+            throw FinanceValidationException(
+              TransactionEngine.blockedMessage(v.shortfall),
+            );
         }
       } else {
+        // Reversal: restore the amount to mainBalance.
         mainBalance += transaction.amount;
       }
 

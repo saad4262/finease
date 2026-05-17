@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../models/budget_plan.dart';
@@ -6,6 +7,7 @@ import '../../models/saving_goal.dart';
 import '../../models/transaction.dart';
 import '../../services/ai_service.dart';
 import '../../services/financial_coach_service.dart';
+import '../../theme/app_theme.dart';
 
 class CoachChatScreen extends StatefulWidget {
   const CoachChatScreen({
@@ -24,7 +26,6 @@ class CoachChatScreen extends StatefulWidget {
 }
 
 class _CoachChatScreenState extends State<CoachChatScreen> {
-  static const _primary = Color(0xFF2E3192);
   final _coachService = FinancialCoachService();
   final _aiService = AIService();
   final _scrollController = ScrollController();
@@ -132,17 +133,36 @@ class _CoachChatScreenState extends State<CoachChatScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: AppTheme.background,
       appBar: AppBar(
-        title: Text(
-          'AI Finance Coach',
-          style: GoogleFonts.plusJakartaSans(
-            fontWeight: FontWeight.w700,
-            color: Colors.white,
-          ),
-        ),
-        backgroundColor: _primary,
+        backgroundColor: AppTheme.surface,
         elevation: 0,
-        iconTheme: const IconThemeData(color: Colors.white),
+        iconTheme: const IconThemeData(color: AppTheme.textPrimary),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                gradient: AppTheme.primaryGradient,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Icon(
+                Icons.school_rounded,
+                color: Colors.white,
+                size: 18,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Text(
+              'AI Finance Coach',
+              style: GoogleFonts.plusJakartaSans(
+                fontWeight: FontWeight.w700,
+                fontSize: 17,
+                color: AppTheme.textPrimary,
+              ),
+            ),
+          ],
+        ),
       ),
       body: Column(
         children: [
@@ -182,19 +202,64 @@ class _ChatBubble extends StatelessWidget {
         margin: const EdgeInsets.only(bottom: 12),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         decoration: BoxDecoration(
-          color: message.isBot
-              ? const Color(0xFFF0F0F0)
-              : _CoachChatScreenState._primary,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Text(
-          message.text,
-          style: GoogleFonts.inter(
-            color: message.isBot ? Colors.black87 : Colors.white,
-            fontSize: 14,
-            height: 1.4,
+          gradient: message.isBot ? null : AppTheme.primaryGradient,
+          color: message.isBot ? AppTheme.surface : null,
+          borderRadius: BorderRadius.circular(18).copyWith(
+            bottomRight: message.isBot
+                ? const Radius.circular(18)
+                : const Radius.circular(4),
+            bottomLeft: message.isBot
+                ? const Radius.circular(4)
+                : const Radius.circular(18),
           ),
+          border: message.isBot ? Border.all(color: AppTheme.border) : null,
+          boxShadow: AppTheme.softShadow,
         ),
+        child: message.isBot
+            ? MarkdownBody(
+                data: message.text,
+                selectable: true,
+                styleSheet: MarkdownStyleSheet(
+                  p: GoogleFonts.inter(
+                    fontSize: 14,
+                    color: AppTheme.textPrimary,
+                    height: 1.55,
+                  ),
+                  strong: GoogleFonts.inter(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.textPrimary,
+                  ),
+                  listBullet: GoogleFonts.inter(
+                    fontSize: 14,
+                    color: AppTheme.textPrimary,
+                    height: 1.55,
+                  ),
+                  h2: GoogleFonts.plusJakartaSans(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.textPrimary,
+                  ),
+                  h3: GoogleFonts.plusJakartaSans(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.textPrimary,
+                  ),
+                  code: GoogleFonts.sourceCodePro(
+                    fontSize: 13,
+                    color: AppTheme.primary,
+                    backgroundColor: AppTheme.primary.withValues(alpha: 0.08),
+                  ),
+                ),
+              )
+            : Text(
+                message.text,
+                style: GoogleFonts.inter(
+                  color: Colors.white,
+                  fontSize: 14,
+                  height: 1.5,
+                ),
+              ),
       ),
     );
   }
@@ -231,8 +296,15 @@ class _InputArea extends StatelessWidget {
         12 + MediaQuery.of(context).viewInsets.bottom,
       ),
       decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border(top: BorderSide(color: Colors.grey.shade200)),
+        color: AppTheme.surface,
+        border: Border(top: BorderSide(color: AppTheme.border)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 10,
+            offset: const Offset(0, -4),
+          ),
+        ],
       ),
       child: Row(
         children: [
@@ -243,18 +315,29 @@ class _InputArea extends StatelessWidget {
                 hintText: 'Ask about your budget, savings, or spending...',
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(24),
-                  borderSide: BorderSide(color: Colors.grey.shade300),
+                  borderSide: BorderSide.none,
                 ),
+                fillColor: AppTheme.background,
+                filled: true,
               ),
               onSubmitted: (_) => onSend(),
             ),
           ),
           const SizedBox(width: 8),
-          IconButton.filled(
-            onPressed: onSend,
-            icon: const Icon(Icons.send_rounded),
-            style: IconButton.styleFrom(
-              backgroundColor: _CoachChatScreenState._primary,
+          GestureDetector(
+            onTap: onSend,
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                gradient: AppTheme.primaryGradient,
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: AppTheme.cardShadow,
+              ),
+              child: const Icon(
+                Icons.send_rounded,
+                color: Colors.white,
+                size: 20,
+              ),
             ),
           ),
         ],
